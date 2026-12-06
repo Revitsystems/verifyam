@@ -1,0 +1,33 @@
+export const NAFDAC_CATEGORIES = [
+  'Food',
+  'Drugs',
+  'Biologics',
+  'Medical Devices',
+  'Cosmetics',
+  'Herbal',
+] as const
+
+export const NAFDAC_FOOD_SUBCATEGORIES = [
+  'Bakery Wares',
+  'Beverages',
+  'Cereals and Cereal Products',
+  'Confectionery',
+  'Dairy Products and Analogues',
+  'Edible Ices',
+  'Eggs and Egg Products',
+  'Farm Produce',
+  'Fats and oils, and Fat Emulsions',
+  'Fish and Fish Products',
+  'Fruits and Vegetables',
+  'Herbal Extracts with Vitamins',
+  'Meat and Meat Products, Including Poultry and Game',
+  'Nutritional Foodstuffs',
+  'Prepared Foods',
+  'Ready-to-Eat Savouries',
+  'Salts, Spices, Soups, Sauces, Salads and Protein',
+  'Salts, Spices, Soups, Sauces, Salads and Seasoning',
+  'Sweeteners',
+  'Vitamins & Minerals only',
+  'Others',
+  'N/A',
+] as const
