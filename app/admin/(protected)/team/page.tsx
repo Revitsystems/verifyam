@@ -1,11 +1,20 @@
-import { InviteForm, ManufacturerOnboardingInviteForm } from '@/components/invite-form'
+import {
+  InviteForm,
+  ManufacturerOnboardingInviteForm,
+  PlatformOperatorForm,
+} from '@/components/invite-form'
 import { pool } from '@/lib/db'
 import {
   removeOrganizationMember,
   revokeOrganizationInvite,
+  revokePlatformOperator,
   updateOrganizationMember,
 } from '@/lib/organization-actions'
-import { isPlatformOperator, requireOrganizationPermission } from '@/lib/organizations'
+import {
+  configuredPlatformAdminEmails,
+  isPlatformOperator,
+  requireOrganizationPermission,
+} from '@/lib/organizations'
 
 export default async function OrganizationTeamPage() {
   const context = await requireOrganizationPermission('manage_members')
@@ -30,6 +39,20 @@ export default async function OrganizationTeamPage() {
       ORDER BY created_at DESC`,
     [context.organization.id],
   )
+
+  const rootOperatorEmails = operator ? configuredPlatformAdminEmails() : []
+  const delegatedOperators = operator
+    ? (
+        await pool.query<{
+          id: string; email: string; granted_by: string; created_at: Date
+        }>(
+          `SELECT id, email, granted_by, created_at
+             FROM platform_operators
+            ORDER BY created_at DESC`,
+        )
+      ).rows
+    : []
+  const currentEmail = context.user.email.trim().toLowerCase()
 
   return (
     <div className="flex flex-col gap-8 sm:gap-10">
@@ -175,6 +198,63 @@ export default async function OrganizationTeamPage() {
           </ul>
         )}
       </section>
+
+      {operator && (
+        <section className="flex flex-col gap-5 rounded-lg border border-border bg-card p-4 sm:p-5">
+          <div>
+            <h2 className="text-lg font-semibold">Platform operators (NAFDAC CSV &amp; reports)</h2>
+            <p className="mt-1 text-sm text-muted-foreground">
+              Operator-only: grant or revoke permission to upload NAFDAC CSVs, edit the shared NAFDAC registry, onboard new organisations, and review consumer reports. Root operators configured via <code className="font-mono text-xs">PLATFORM_ADMIN_EMAILS</code> cannot be removed here.
+            </p>
+          </div>
+
+          <PlatformOperatorForm />
+
+          <ul className="divide-y divide-border rounded-md border border-border bg-background">
+            {rootOperatorEmails.map((rootEmail) => (
+              <li key={rootEmail} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 text-sm">
+                <div className="min-w-0">
+                  <p className="font-medium break-all">{rootEmail}</p>
+                  <p className="text-xs text-muted-foreground">Root operator · Configured via environment</p>
+                </div>
+                <span className="rounded-full border border-border px-2.5 py-0.5 text-xs text-muted-foreground">
+                  Protected
+                </span>
+              </li>
+            ))}
+            {delegatedOperators
+              .filter((item) => !rootOperatorEmails.includes(item.email.trim().toLowerCase()))
+              .map((item) => {
+                const isSelf = item.email.trim().toLowerCase() === currentEmail
+                return (
+                  <li key={item.id} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 text-sm">
+                    <div className="min-w-0">
+                      <p className="font-medium break-all">{item.email}</p>
+                      <p className="text-xs text-muted-foreground break-all">
+                        Granted by {item.granted_by} · {new Date(item.created_at).toLocaleDateString('en-GB')}
+                      </p>
+                    </div>
+                    {isSelf ? (
+                      <span className="text-xs text-muted-foreground">Current user</span>
+                    ) : (
+                      <form action={revokePlatformOperator}>
+                        <input type="hidden" name="operatorId" value={item.id} />
+                        <button className="min-h-10 rounded border border-destructive/40 px-3 py-1.5 text-xs font-medium text-destructive hover:bg-destructive/10">
+                          Revoke
+                        </button>
+                      </form>
+                    )}
+                  </li>
+                )
+              })}
+            {rootOperatorEmails.length === 0 && delegatedOperators.length === 0 && (
+              <li className="px-4 py-3 text-sm text-muted-foreground">
+                Bootstrap operator access active for the sole organisation owner.
+              </li>
+            )}
+          </ul>
+        </section>
+      )}
 
       {operator && (
         <section className="flex flex-col gap-4 rounded-lg border border-border bg-card p-4 sm:p-5">

@@ -57,7 +57,7 @@ export default async function AdminNafdacPage({
       ) : (
         <p className="rounded-md border border-border bg-card px-4 py-3 text-sm text-muted-foreground">
           Read-only view: the shared NAFDAC registry can only be modified by a Verifyam platform operator (configured via{' '}
-          <code className="font-mono text-xs">PLATFORM_ADMIN_EMAILS</code>).
+          <code className="font-mono text-xs">PLATFORM_ADMIN_EMAILS</code> or delegated in Team).
         </p>
       )}
 

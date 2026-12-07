@@ -6,9 +6,15 @@ import { redirect } from 'next/navigation'
 import { revalidatePath } from 'next/cache'
 import { z } from 'zod'
 import { db, pool } from '@/lib/db'
-import { organizationInvites, organizationMembers, organizations } from '@/lib/db/schema'
+import { organizationInvites, organizationMembers, organizations, platformOperators } from '@/lib/db/schema'
 import { getCurrentUser } from '@/lib/session'
-import { ORGANIZATION_ROLES, requireOrganizationPermission, type OrganizationRole } from '@/lib/organizations'
+import {
+  isRootPlatformAdmin,
+  ORGANIZATION_ROLES,
+  requireOrganizationPermission,
+  requirePlatformOperator,
+  type OrganizationRole,
+} from '@/lib/organizations'
 
 const inviteSchema = z.object({
   email: z.string().trim().toLowerCase().email().max(254),
@@ -205,4 +211,64 @@ export async function switchOrganization(formData: FormData): Promise<void> {
       .where(eq(organizationMembers.id, target.id))
   })
   redirect('/admin')
+}
+
+export type PlatformOperatorState = { error: string | null; success: string | null }
+
+const operatorEmailSchema = z.string().trim().toLowerCase().email().max(254)
+
+export async function grantPlatformOperator(
+  _previousState: PlatformOperatorState,
+  formData: FormData,
+): Promise<PlatformOperatorState> {
+  const context = await requirePlatformOperator()
+  const parsed = operatorEmailSchema.safeParse(formData.get('email'))
+  if (!parsed.success) return { error: 'Enter a valid email address.', success: null }
+
+  const email = parsed.data
+  if (isRootPlatformAdmin(email)) {
+    return {
+      error: null,
+      success: `${email} is already a permanent root operator via PLATFORM_ADMIN_EMAILS.`,
+    }
+  }
+
+  await db
+    .insert(platformOperators)
+    .values({
+      email,
+      grantedBy: context.user.email.trim().toLowerCase(),
+    })
+    .onConflictDoNothing()
+
+  revalidatePath('/admin/team')
+  revalidatePath('/admin/nafdac')
+  revalidatePath('/admin/reports')
+  revalidatePath('/admin')
+
+  return {
+    error: null,
+    success: `Platform operator access granted to ${email}.`,
+  }
+}
+
+export async function revokePlatformOperator(formData: FormData): Promise<void> {
+  const context = await requirePlatformOperator()
+  const operatorId = String(formData.get('operatorId') ?? '')
+  if (!/^[0-9a-f-]{36}$/i.test(operatorId)) return
+
+  const currentEmail = context.user.email.trim().toLowerCase()
+  await db
+    .delete(platformOperators)
+    .where(
+      and(
+        eq(platformOperators.id, operatorId),
+        ne(sql`lower(${platformOperators.email})`, currentEmail),
+      ),
+    )
+
+  revalidatePath('/admin/team')
+  revalidatePath('/admin/nafdac')
+  revalidatePath('/admin/reports')
+  revalidatePath('/admin')
 }

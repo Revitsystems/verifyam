@@ -26,6 +26,8 @@ assert.match(actions, /upsertNafdacProductAction[\s\S]*?requirePlatformOperator\
 assert.match(actions, /bulkImportNafdacAction[\s\S]*?requirePlatformOperator\(\)/)
 assert.match(accountsLib, /createManufacturerInvite[\s\S]*?requirePlatformOperator\(\)/)
 assert.match(reportsPage, /requirePlatformOperator\(\)/)
+assert.match(orgActions, /grantPlatformOperator[\s\S]*?requirePlatformOperator\(\)/)
+assert.match(orgActions, /revokePlatformOperator[\s\S]*?requirePlatformOperator\(\)/)
 
 // Membership, invite, and switching mutations must be scoped to the active user's organisation/user.
 assert.match(orgActions, /eq\(organizationInvites\.organizationId,\s*context\.organization\.id\)/)

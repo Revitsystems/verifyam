@@ -1,8 +1,8 @@
 import { randomUUID } from 'node:crypto'
-import { and, asc, count, desc, eq } from 'drizzle-orm'
+import { and, asc, count, desc, eq, sql } from 'drizzle-orm'
 import { redirect } from 'next/navigation'
 import { db } from '@/lib/db'
-import { organizationMembers, organizations } from '@/lib/db/schema'
+import { organizationMembers, organizations, platformOperators } from '@/lib/db/schema'
 import { getCurrentUser } from '@/lib/session'
 
 export const ORGANIZATION_ROLES = ['owner', 'administrator', 'product_manager', 'compliance_reviewer', 'read_only'] as const
@@ -72,24 +72,38 @@ export async function requireOrganizationPermission(permission: Parameters<typeo
   return context
 }
 
-function configuredPlatformAdminEmails(): string[] {
+export function configuredPlatformAdminEmails(): string[] {
   return (process.env.PLATFORM_ADMIN_EMAILS ?? '')
     .split(',')
     .map((email) => email.trim().toLowerCase())
     .filter(Boolean)
 }
 
+export function isRootPlatformAdmin(email: string): boolean {
+  return configuredPlatformAdminEmails().includes(email.trim().toLowerCase())
+}
+
 /**
  * Platform operators manage cross-tenant surfaces (global NAFDAC registry,
  * onboarding new separate organisations, and reviewing global safety reports).
- * When PLATFORM_ADMIN_EMAILS is configured, only listed emails qualify; otherwise
- * a single-organisation bootstrap owner is permitted until a second active org exists.
+ * Root operators come from PLATFORM_ADMIN_EMAILS and cannot be revoked in-app;
+ * additional operators can be delegated via the platform_operators table.
+ * When PLATFORM_ADMIN_EMAILS is unset, a single-organisation bootstrap owner
+ * is permitted until a second active org exists.
  */
 export async function isPlatformOperator(context: OrganizationContext): Promise<boolean> {
+  const email = context.user.email.trim().toLowerCase()
   const configured = configuredPlatformAdminEmails()
-  if (configured.length > 0) {
-    return configured.includes(context.user.email.toLowerCase())
-  }
+  if (configured.includes(email)) return true
+
+  const [delegated] = await db
+    .select({ id: platformOperators.id })
+    .from(platformOperators)
+    .where(eq(sql`lower(${platformOperators.email})`, email))
+    .limit(1)
+  if (delegated) return true
+
+  if (configured.length > 0) return false
   if (context.membership.role !== 'owner') return false
   const [row] = await db
     .select({ total: count() })

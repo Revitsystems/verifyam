@@ -162,3 +162,12 @@ export const productReports = pgTable('product_reports', {
   index('product_reports_code_idx').on(table.productCode),
   index('product_reports_created_idx').on(table.createdAt),
 ])
+
+export const platformOperators = pgTable('platform_operators', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  email: text('email').notNull(),
+  grantedBy: text('granted_by').notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [
+  uniqueIndex('platform_operators_email_lower_key').on(sql`lower(${table.email})`),
+])

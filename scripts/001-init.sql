@@ -209,3 +209,12 @@ CREATE TABLE IF NOT EXISTS product_reports (
 );
 CREATE INDEX IF NOT EXISTS product_reports_code_idx ON product_reports (product_code);
 CREATE INDEX IF NOT EXISTS product_reports_created_idx ON product_reports (created_at DESC);
+
+CREATE TABLE IF NOT EXISTS platform_operators (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  email text NOT NULL,
+  granted_by text NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE UNIQUE INDEX IF NOT EXISTS platform_operators_email_lower_key ON platform_operators (lower(email));
+ALTER TABLE platform_operators ENABLE ROW LEVEL SECURITY;

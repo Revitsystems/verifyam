@@ -2,10 +2,16 @@
 
 import { useActionState, useEffect, useState } from 'react'
 import { createManufacturerInvite, type InviteFormState } from '@/lib/accounts'
-import { createOrganizationInvite, type OrganizationInviteState } from '@/lib/organization-actions'
+import {
+  createOrganizationInvite,
+  grantPlatformOperator,
+  type OrganizationInviteState,
+  type PlatformOperatorState,
+} from '@/lib/organization-actions'
 
 const INITIAL_INVITE_STATE: OrganizationInviteState = { token: null, error: null }
 const INITIAL_ORG_ONBOARDING_STATE: InviteFormState = { token: null, error: null }
+const INITIAL_OPERATOR_STATE: PlatformOperatorState = { error: null, success: null }
 
 export function InviteForm() {
   const [state, formAction, isPending] = useActionState(
@@ -154,6 +160,49 @@ export function ManufacturerOnboardingInviteForm() {
             {copied ? 'Copied' : 'Copy onboarding link'}
           </button>
         </div>
+      )}
+    </div>
+  )
+}
+
+export function PlatformOperatorForm() {
+  const [state, formAction, isPending] = useActionState(
+    grantPlatformOperator,
+    INITIAL_OPERATOR_STATE,
+  )
+
+  return (
+    <div className="flex flex-col gap-3">
+      <form action={formAction} className="flex flex-col gap-3 sm:flex-row sm:items-end">
+        <label className="flex flex-1 flex-col gap-1.5 text-sm font-medium">
+          Operator email
+          <input
+            name="email"
+            type="email"
+            required
+            maxLength={254}
+            placeholder="teammate@company.com"
+            className="min-h-11 rounded-md border border-input bg-background px-3 py-2 text-base font-normal sm:text-sm"
+          />
+        </label>
+        <button
+          type="submit"
+          disabled={isPending}
+          className="min-h-11 rounded-md bg-primary px-4 py-2.5 text-sm font-medium text-primary-foreground disabled:opacity-60 sm:shrink-0"
+        >
+          {isPending ? 'Granting...' : 'Grant operator access'}
+        </button>
+      </form>
+
+      {state.error && (
+        <p role="alert" className="text-sm text-destructive">
+          {state.error}
+        </p>
+      )}
+      {state.success && (
+        <p role="status" className="text-sm text-emerald-700 dark:text-emerald-400">
+          {state.success}
+        </p>
       )}
     </div>
   )
