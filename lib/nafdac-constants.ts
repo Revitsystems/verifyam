@@ -31,3 +31,23 @@ export const NAFDAC_FOOD_SUBCATEGORIES = [
   'Others',
   'N/A',
 ] as const
+
+const SUBCATEGORY_CANONICAL_BY_KEY = new Map<string, string>(
+  NAFDAC_FOOD_SUBCATEGORIES.map((label) => [label.toLowerCase(), label]),
+)
+
+export function decodeHtmlEntities(value: string): string {
+  return value
+    .replace(/&amp;/gi, '&')
+    .replace(/&lt;/gi, '<')
+    .replace(/&gt;/gi, '>')
+    .replace(/&quot;/gi, '"')
+    .replace(/&#39;|&apos;/gi, "'")
+}
+
+export function normalizeNafdacSubcategory(raw: string | null | undefined): string | null {
+  if (!raw) return null
+  const cleaned = decodeHtmlEntities(raw).trim().replace(/\s+/g, ' ')
+  if (!cleaned) return null
+  return SUBCATEGORY_CANONICAL_BY_KEY.get(cleaned.toLowerCase()) ?? cleaned
+}

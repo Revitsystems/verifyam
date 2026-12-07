@@ -1,4 +1,4 @@
-import { decodeHtmlEntities, normalizeNafdacSubcategory } from '@/lib/nafdac'
+import { decodeHtmlEntities, normalizeNafdacSubcategory } from '@/lib/nafdac-constants'
 import { isLikelyNafdacNrn, normalizeCode, stripNrnPrefixLabel } from '@/lib/verification-shared'
 
 export const ALLOWED_NAFDAC_STATUSES = ['active', 'expired', 'suspended', 'revoked'] as const

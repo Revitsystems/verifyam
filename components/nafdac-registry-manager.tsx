@@ -1,19 +1,20 @@
 'use client'
 
-import { useActionState, useState } from 'react'
+import { useRouter } from 'next/navigation'
+import { useActionState, useRef, useState } from 'react'
 import {
-  bulkImportNafdacAction,
   upsertNafdacProductAction,
-  type NafdacBulkImportState,
   type NafdacFormState,
 } from '@/app/admin/actions'
 import { NAFDAC_CATEGORIES, NAFDAC_FOOD_SUBCATEGORIES } from '@/lib/nafdac-constants'
+import { parseNafdacBulkPayload } from '@/lib/nafdac-import'
 
 const INPUT_CLASS =
   'mt-1.5 min-h-11 w-full rounded-md border border-input bg-background px-3 py-2 text-base text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring sm:text-sm'
 
 const INITIAL_STATE: NafdacFormState = {}
-const INITIAL_BULK_STATE: NafdacBulkImportState = {}
+const CLIENT_IMPORT_BATCH_SIZE = 200
+const MAX_IMPORT_FILE_BYTES = 10 * 1024 * 1024
 
 const CSV_TEMPLATE = [
   'nrn,product_name,manufacturer,applicant,category,subcategory,presentation,country,expiry_date,status',
@@ -219,19 +220,110 @@ export function NafdacRegistryForm() {
 }
 
 export function NafdacBulkImportForm() {
-  const [state, formAction, isPending] = useActionState(bulkImportNafdacAction, INITIAL_BULK_STATE)
+  const router = useRouter()
+  const fileInputRef = useRef<HTMLInputElement>(null)
   const [payload, setPayload] = useState('')
+  const [isPending, setIsPending] = useState(false)
+  const [progressText, setProgressText] = useState<string | null>(null)
+  const [message, setMessage] = useState<string | null>(null)
+  const [errors, setErrors] = useState<string[]>([])
+
+  async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (isPending) return
+
+    setMessage(null)
+    setErrors([])
+    setProgressText(null)
+    setIsPending(true)
+
+    try {
+      const selectedFile = fileInputRef.current?.files?.[0]
+      let rawText = payload
+      if (selectedFile && selectedFile.size > 0) {
+        if (selectedFile.size > MAX_IMPORT_FILE_BYTES) {
+          setErrors(['File must be 10 MB or smaller.'])
+          return
+        }
+        setProgressText('Reading file...')
+        rawText = await selectedFile.text()
+      }
+
+      const parsed = parseNafdacBulkPayload(rawText)
+      if (parsed.rows.length === 0) {
+        setErrors(parsed.errors.length > 0 ? parsed.errors : ['No valid rows to import.'])
+        return
+      }
+
+      const totalBatches = Math.ceil(parsed.rows.length / CLIENT_IMPORT_BATCH_SIZE)
+      const accumulatedErrors = [...parsed.errors]
+      let totalImported = 0
+
+      for (let batchIndex = 0; batchIndex < totalBatches; batchIndex++) {
+        const start = batchIndex * CLIENT_IMPORT_BATCH_SIZE
+        const batch = parsed.rows.slice(start, start + CLIENT_IMPORT_BATCH_SIZE)
+        setProgressText(
+          `Importing batch ${batchIndex + 1} of ${totalBatches} (${Math.min(start + batch.length, parsed.rows.length).toLocaleString()} / ${parsed.rows.length.toLocaleString()} entries)...`,
+        )
+
+        const response = await fetch('/api/admin/nafdac/import', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ rows: batch }),
+        })
+
+        let data: { importedCount?: number; errors?: string[]; error?: string } | null = null
+        try {
+          data = await response.json()
+        } catch {
+          data = null
+        }
+
+        if (!response.ok) {
+          const reason = data?.error || `Server returned HTTP ${response.status}.`
+          accumulatedErrors.unshift(`Batch ${batchIndex + 1} failed: ${reason}`)
+          setErrors(accumulatedErrors.slice(0, 15))
+          if (totalImported > 0) {
+            setMessage(
+              `Imported or updated ${totalImported.toLocaleString()} NAFDAC entries before stopping.`,
+            )
+            router.refresh()
+          }
+          return
+        }
+
+        totalImported += data?.importedCount ?? batch.length
+        if (Array.isArray(data?.errors)) {
+          for (const err of data.errors) {
+            if (accumulatedErrors.length < 15) accumulatedErrors.push(err)
+          }
+        }
+      }
+
+      setErrors(accumulatedErrors.slice(0, 15))
+      setMessage(
+        `Imported or updated ${totalImported.toLocaleString()} NAFDAC ${totalImported === 1 ? 'entry' : 'entries'}${parsed.skippedCount > 0 ? ` (${parsed.skippedCount.toLocaleString()} incomplete/non-NRN rows skipped)` : ''}.`,
+      )
+      if (fileInputRef.current) fileInputRef.current.value = ''
+      router.refresh()
+    } catch {
+      setErrors(['Failed to upload batch to the server. Please check your connection and try again.'])
+    } finally {
+      setProgressText(null)
+      setIsPending(false)
+    }
+  }
 
   return (
     <form
-      action={formAction}
+      onSubmit={handleSubmit}
       className="flex flex-col gap-4 rounded-md border border-border bg-card p-4 sm:p-5"
     >
       <div className="flex flex-col items-start justify-between gap-3 sm:flex-row">
         <div>
           <h2 className="text-lg font-medium">Bulk import (CSV, JSON, or NAFDAC export)</h2>
           <p className="text-xs text-muted-foreground">
-            Upload a `.csv`, `.json`, or NAFDAC `.txt` export file (up to 10 MB / 10,000 rows) or paste rows below.
+            Upload a `.csv`, `.json`, or NAFDAC `.txt` export file (up to 10 MB / 10,000 rows, uploaded safely in batches) or paste rows below.
           </p>
         </div>
         <button
@@ -243,23 +335,32 @@ export function NafdacBulkImportForm() {
         </button>
       </div>
 
-      {state.message && (
+      {progressText && (
+        <p
+          role="status"
+          className="rounded-md border border-border bg-muted/40 px-3 py-2 text-sm text-foreground"
+        >
+          {progressText}
+        </p>
+      )}
+
+      {message && (
         <p
           role="status"
           className="rounded-md border border-success/40 bg-success/10 px-3 py-2 text-sm text-foreground"
         >
-          {state.message}
+          {message}
         </p>
       )}
 
-      {state.errors && state.errors.length > 0 && (
+      {errors.length > 0 && (
         <div
           role="alert"
           className="rounded-md border border-destructive/50 bg-destructive/10 px-3 py-2 text-xs text-foreground"
         >
           <p className="font-medium">Some rows could not be imported:</p>
           <ul className="mt-1 list-disc pl-4">
-            {state.errors.map((err, index) => (
+            {errors.map((err, index) => (
               <li key={index}>{err}</li>
             ))}
           </ul>
@@ -271,6 +372,7 @@ export function NafdacBulkImportForm() {
           Choose CSV, JSON, or NAFDAC export file (optional)
         </label>
         <input
+          ref={fileInputRef}
           id="nafdac-bulk-file"
           name="file"
           type="file"

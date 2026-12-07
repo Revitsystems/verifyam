@@ -13,7 +13,7 @@ import {
 } from '@/lib/admin/product-input'
 import { db } from '@/lib/db'
 import { nafdacProducts, products } from '@/lib/db/schema'
-import { lookupNafdacByNrn, normalizeNafdacSubcategory } from '@/lib/nafdac'
+import { lookupNafdacByNrn, normalizeNafdacSubcategory, upsertNafdacRows } from '@/lib/nafdac'
 import { parseNafdacBulkPayload } from '@/lib/nafdac-import'
 import { lookupPublicProduct } from '@/lib/product-lookup'
 import { createVerificationCredential } from '@/lib/verification-code'
@@ -200,8 +200,6 @@ export async function upsertNafdacProductAction(
   return { success: `Saved ${rawNrn} (${productName}) to the NAFDAC registry.` }
 }
 
-const IMPORT_CHUNK_SIZE = 250
-
 export async function bulkImportNafdacAction(
   _previousState: NafdacBulkImportState,
   formData: FormData,
@@ -225,31 +223,7 @@ export async function bulkImportNafdacAction(
     }
   }
 
-  for (let i = 0; i < parsed.rows.length; i += IMPORT_CHUNK_SIZE) {
-    const chunk = parsed.rows.slice(i, i + IMPORT_CHUNK_SIZE)
-    await db
-      .insert(nafdacProducts)
-      .values(chunk)
-      .onConflictDoUpdate({
-        target: nafdacProducts.nrnNormalized,
-        set: {
-          nrn: sql`excluded.nrn`,
-          productName: sql`excluded.product_name`,
-          activeIngredients: sql`excluded.active_ingredients`,
-          manufacturer: sql`excluded.manufacturer`,
-          applicant: sql`excluded.applicant`,
-          category: sql`excluded.category`,
-          subcategory: sql`excluded.subcategory`,
-          presentation: sql`excluded.presentation`,
-          packSize: sql`excluded.pack_size`,
-          country: sql`excluded.country`,
-          issueDate: sql`excluded.issue_date`,
-          expiryDate: sql`excluded.expiry_date`,
-          status: sql`excluded.status`,
-          updatedAt: new Date(),
-        },
-      })
-  }
+  await upsertNafdacRows(parsed.rows)
 
   revalidatePath('/admin/nafdac')
   return {

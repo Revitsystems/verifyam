@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 
 const read = (path) => readFile(new URL(`../${path}`, import.meta.url), 'utf8')
-const [listPage, detailPage, actions, orgActions, orgLib, accountsLib, reportsPage] = await Promise.all([
+const [listPage, detailPage, actions, orgActions, orgLib, accountsLib, reportsPage, nafdacImportApi] = await Promise.all([
   read('app/admin/(protected)/page.tsx'),
   read('app/admin/(protected)/products/[id]/page.tsx'),
   read('app/admin/actions.ts'),
@@ -10,6 +10,7 @@ const [listPage, detailPage, actions, orgActions, orgLib, accountsLib, reportsPa
   read('lib/organizations.ts'),
   read('lib/accounts.ts'),
   read('app/admin/(protected)/reports/page.tsx'),
+  read('app/api/admin/nafdac/import/route.ts'),
 ])
 
 // Manufacturer product reads must always be constrained by the active organisation.
@@ -28,6 +29,9 @@ assert.match(accountsLib, /createManufacturerInvite[\s\S]*?requirePlatformOperat
 assert.match(reportsPage, /requirePlatformOperator\(\)/)
 assert.match(orgActions, /grantPlatformOperator[\s\S]*?requirePlatformOperator\(\)/)
 assert.match(orgActions, /revokePlatformOperator[\s\S]*?requirePlatformOperator\(\)/)
+assert.match(nafdacImportApi, /isPlatformOperator\(context\)/)
+assert.match(nafdacImportApi, /status:\s*401/)
+assert.match(nafdacImportApi, /status:\s*403/)
 
 // Membership, invite, and switching mutations must be scoped to the active user's organisation/user.
 assert.match(orgActions, /eq\(organizationInvites\.organizationId,\s*context\.organization\.id\)/)

@@ -1,62 +1,56 @@
 import { and, count, desc, eq, ilike, or, sql, type SQL } from 'drizzle-orm'
 import { db } from '@/lib/db'
 import { nafdacProducts } from '@/lib/db/schema'
+import {
+  decodeHtmlEntities,
+  NAFDAC_CATEGORIES,
+  NAFDAC_FOOD_SUBCATEGORIES,
+  normalizeNafdacSubcategory,
+} from '@/lib/nafdac-constants'
+import type { ParsedNafdacRow } from '@/lib/nafdac-import'
 import { normalizeCode, type NafdacSummary } from '@/lib/verification-shared'
 
 export type NafdacRecord = typeof nafdacProducts.$inferSelect
 
-export const NAFDAC_CATEGORIES = [
-  'Food',
-  'Drugs',
-  'Biologics',
-  'Medical Devices',
-  'Cosmetics',
-  'Herbal',
-] as const
-
-export const NAFDAC_FOOD_SUBCATEGORIES = [
-  'Bakery Wares',
-  'Beverages',
-  'Cereals and Cereal Products',
-  'Confectionery',
-  'Dairy Products and Analogues',
-  'Edible Ices',
-  'Eggs and Egg Products',
-  'Farm Produce',
-  'Fats and oils, and Fat Emulsions',
-  'Fish and Fish Products',
-  'Fruits and Vegetables',
-  'Herbal Extracts with Vitamins',
-  'Meat and Meat Products, Including Poultry and Game',
-  'Nutritional Foodstuffs',
-  'Prepared Foods',
-  'Ready-to-Eat Savouries',
-  'Salts, Spices, Soups, Sauces, Salads and Protein',
-  'Salts, Spices, Soups, Sauces, Salads and Seasoning',
-  'Sweeteners',
-  'Vitamins & Minerals only',
-  'Others',
-  'N/A',
-] as const
-
-const SUBCATEGORY_CANONICAL_BY_KEY = new Map<string, string>(
-  NAFDAC_FOOD_SUBCATEGORIES.map((label) => [label.toLowerCase(), label]),
-)
-
-export function decodeHtmlEntities(value: string): string {
-  return value
-    .replace(/&amp;/gi, '&')
-    .replace(/&lt;/gi, '<')
-    .replace(/&gt;/gi, '>')
-    .replace(/&quot;/gi, '"')
-    .replace(/&#39;|&apos;/gi, "'")
+export {
+  decodeHtmlEntities,
+  NAFDAC_CATEGORIES,
+  NAFDAC_FOOD_SUBCATEGORIES,
+  normalizeNafdacSubcategory,
 }
 
-export function normalizeNafdacSubcategory(raw: string | null | undefined): string | null {
-  if (!raw) return null
-  const cleaned = decodeHtmlEntities(raw).trim().replace(/\s+/g, ' ')
-  if (!cleaned) return null
-  return SUBCATEGORY_CANONICAL_BY_KEY.get(cleaned.toLowerCase()) ?? cleaned
+const IMPORT_CHUNK_SIZE = 250
+
+export async function upsertNafdacRows(rows: ParsedNafdacRow[]): Promise<number> {
+  if (rows.length === 0) return 0
+
+  for (let i = 0; i < rows.length; i += IMPORT_CHUNK_SIZE) {
+    const chunk = rows.slice(i, i + IMPORT_CHUNK_SIZE)
+    await db
+      .insert(nafdacProducts)
+      .values(chunk)
+      .onConflictDoUpdate({
+        target: nafdacProducts.nrnNormalized,
+        set: {
+          nrn: sql`excluded.nrn`,
+          productName: sql`excluded.product_name`,
+          activeIngredients: sql`excluded.active_ingredients`,
+          manufacturer: sql`excluded.manufacturer`,
+          applicant: sql`excluded.applicant`,
+          category: sql`excluded.category`,
+          subcategory: sql`excluded.subcategory`,
+          presentation: sql`excluded.presentation`,
+          packSize: sql`excluded.pack_size`,
+          country: sql`excluded.country`,
+          issueDate: sql`excluded.issue_date`,
+          expiryDate: sql`excluded.expiry_date`,
+          status: sql`excluded.status`,
+          updatedAt: new Date(),
+        },
+      })
+  }
+
+  return rows.length
 }
 
 export function toNafdacSummary(record: NafdacRecord): NafdacSummary {
